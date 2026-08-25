@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>METEO://SYSTEM — Terminal météo</title>
+
+<!-- Police terminal / futuriste -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=JetBrains+Mono:wght@400;600;800&display=swap" rel="stylesheet">
+
+<style>
+/* =========================================================
+   VARIABLES & RESET
+   ========================================================= */
+:root{
+  --cyan: #00f3ff;
+  --magenta: #ff0055;
+  --fond: #05050a;
+  --panneau: rgba(15, 15, 25, 0.55);
+  --carte: rgba(20, 20, 32, 0.6);
+  --texte: #dcefff;
+  --texte-att: #7b7f9e;
+  --erreur: #ff2b5e;
+  --font-mono: 'JetBrains Mono', 'Share Tech Mono', 'Courier New', monospace;
+  --font-terminal: 'Share Tech Mono', 'Courier New', monospace;
+}
+
+*{ margin:0; padding:0; box-sizing:border-box; }
+
+html, body{ height:100%; }
+
+body{
+  background: var(--fond);
+  color: var(--texte);
+  font-family: var(--font-mono);
+  min-height: 100vh;
+  overflow-x: hidden;
+  position: relative;
+}
+
+/* =========================================================
+   FOND : GRILLE CYBERPUNK + LUEURS AMBIANTES
+   ========================================================= */
+.grille-fond{
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background-image:
+    linear-gradient(rgba(0,243,255,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,243,255,0.06) 1px, transparent 1px);
+  background-size: 42px 42px;
+  transform: perspective(500px) rotateX(60deg) scale(2.2);
+  transform-origin: center 20%;
+  opacity: 0.35;
+  animation: derive-grille 14s linear infinite;
+}
+@keyframes derive-grille{
+  from{ background-position: 0 0; }
+  to{ background-position: 0 84px; }
+}
+
+.lueur{
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(120px);
+  z-index: -1;
+  opacity: 0.35;
+  pointer-events: none;
+}
+.lueur-cyan{ width: 500px; height: 500px; background: var(--cyan); top: -150px; left: -150px; }
+.lueur-magenta{ width: 500px; height: 500px; background: var(--magenta); bottom: -150px; right: -150px; }
+
+/* Scanline animée façon écran CRT */
+.scanline{
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 0%, rgba(0,243,255,0.04) 50%, transparent 100%);
+  height: 6px;
+  animation: balayage 6s linear infinite;
+  opacity: 0.6;
+}
+@keyframes balayage{
+  0%{ top: -6px; }
+  100%{ top: 100%; }
+}
+
+/* =========================================================
+   LAYOUT GENERAL
+   ========================================================= */
+.conteneur-page{
+  max-width: 1250px;
+  margin: 0 auto;
+  padding: 34px 20px 60px;
+  position: relative;
+  z-index: 1;
+}
+
+header.entete{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 30px;
+  border-bottom: 1px solid rgba(0,243,255,0.2);
+  padding-bottom: 18px;
+}
+
+.logo{
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: var(--cyan);
+  text-shadow: 0 0 8px rgba(0,243,255,0.7), 0 0 22px rgba(0,243,255,0.35);
+}
+.logo span{ color: var(--magenta); text-shadow: 0 0 8px rgba(255,0,85,0.7); }
+
+.horodatage{
+  font-family: var(--font-terminal);
+  font-size: 0.8rem;
+  color: var(--texte-att);
+  letter-spacing: 1px;
+}
+
+/* =========================================================
+   BARRE DE RECHERCHE
+   ========================================================= */
+.zone-recherche{
+  display: flex;
+  gap: 12px;
+  margin-bottom: 26px;
+  flex-wrap: wrap;
+}
+
+#champ-ville{
+  flex: 1;
+  min-width: 220px;
+  background: var(--panneau);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(0,243,255,0.4);
+  border-radius: 8px;
+  color: var(--texte);
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  padding: 14px 18px;
+  outline: none;
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+#champ-ville::placeholder{ color: var(--texte-att); }
+#champ-ville:focus{
+  border-color: var(--cyan);
+  box-shadow: 0 0 14px rgba(0,243,255,0.45);
+}
+
+#btn-recherche{
+  background: transparent;
+  border: 1.5px solid var(--magenta);
+  color: var(--magenta);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: 1px;
+  padding: 14px 26px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-shadow: 0 0 6px rgba(255,0,85,0.5);
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+#btn-recherche:hover{
+  background: rgba(255,0,85,0.12);
+  box-shadow: 0 0 18px rgba(255,0,85,0.55);
+  transform: translateY(-1px);
+}
+#btn-recherche:active{ transform: translateY(0); }
+
+/* =========================================================
+   MESSAGE D'ERREUR STYLISÉ
+   ========================================================= */
+#zone-erreur{
+  display: none;
+  align-items: center;
+  gap: 10px;
+  background: rgba(255,43,94,0.08);
+  border: 1px solid var(--erreur);
+  color: var(--erreur);
+  font-size: 0.85rem;
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 24px;
+  letter-spacing: 0.4px;
+  animation: alerte-apparition 0.25s ease;
+}
+#zone-erreur.visible{ display: flex; }
+@keyframes alerte-apparition{
+  from{ opacity: 0; transform: translateY(-6px); }
+  to{ opacity: 1; transform: translateY(0); }
+}
+
+/* =========================================================
+   DASHBOARD PRINCIPAL
+   ========================================================= */
+.dashboard{
+  display: grid;
+  grid-template-columns: 1.1fr 1.4fr;
+  gap: 22px;
+  align-items: start;
+}
+
+@media (max-width: 880px){
+  .dashboard{ grid-template-columns: 1fr; }
+}
+
+/* --- Panneau verre fumé générique --- */
+.panneau-verre{
+  background: var(--panneau);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(0,243,255,0.25);
+  border-radius: 16px;
+  padding: 26px;
+  position: relative;
+  overflow: hidden;
+}
+.panneau-verre::before{
+  content:"";
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+  opacity: 0.7;
+}
+
+.etiquette-section{
+  font-size: 0.72rem;
+  letter-spacing: 3px;
+  color: var(--texte-att);
+  text-transform: uppercase;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.etiquette-section::before{
+  content:"";
+  width: 6px; height: 6px;
+  background: var(--magenta);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--magenta);
+}
+
+/* --- Bloc météo actuelle --- */
+.nom-ville{
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--texte);
+  margin-bottom: 4px;
+}
+.date-locale{
+  font-family: var(--font-terminal);
+  font-size: 0.78rem;
+  color: var(--texte-att);
+  margin-bottom: 22px;
+}
+
+.bloc-temperature{
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+.temperature-geante{
+  font-size: 5.2rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--cyan);
+  text-shadow: 0 0 12px rgba(0,243,255,0.65), 0 0 36px rgba(0,243,255,0.3);
+}
+.icone-meteo{ font-size: 3.6rem; filter: drop-shadow(0 0 10px rgba(255,0,85,0.5)); }
+
+.condition-texte{
+  font-size: 1.05rem;
+  color: var(--magenta);
+  text-shadow: 0 0 8px rgba(255,0,85,0.45);
+  margin-bottom: 24px;
+  letter-spacing: 0.5px;
+}
+
+.grille-details{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 26px;
+}
+.detail-item{
+  background: rgba(0,243,255,0.05);
+  border: 1px solid rgba(0,243,255,0.18);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.detail-item .label{
+  font-size: 0.68rem;
+  color: var(--texte-att);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.detail-item .valeur{
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--texte);
+}
+
+/* --- Encadré citation fataliste --- */
+.bloc-citation{
+  border: 1px dashed rgba(255,0,85,0.5);
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: rgba(255,0,85,0.04);
+  position: relative;
+}
+.bloc-citation .titre-citation{
+  font-size: 0.7rem;
+  letter-spacing: 2px;
+  color: var(--magenta);
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+#texte-citation{
+  font-style: italic;
+  font-size: 0.92rem;
+  color: var(--texte);
+  line-height: 1.5;
+}
+
+/* =========================================================
+   PANNEAU PREVISIONS
+   ========================================================= */
+.liste-previsions{
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.carte-prevision{
+  display: grid;
+  grid-template-columns: 90px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  background: var(--carte);
+  border: 1px solid rgba(0,243,255,0.15);
+  border-radius: 12px;
+  padding: 14px 18px;
+  position: relative;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.carte-prevision:hover{
+  transform: translateX(4px);
+  border-color: var(--cyan);
+  box-shadow: 0 0 16px rgba(0,243,255,0.25);
+}
+.carte-prevision::after{
+  content:"";
+  position: absolute;
+  left: 0; top: 10%; bottom: 10%;
+  width: 2px;
+  background: var(--magenta);
+  box-shadow: 0 0 8px var(--magenta);
+  border-radius: 2px;
+}
+
+.jour-prevision{
+  font-weight: 600;
+  color: var(--cyan);
+  font-size: 0.95rem;
+}
+.jour-prevision small{
+  display: block;
+  font-weight: 400;
+  color: var(--texte-att);
+  font-size: 0.68rem;
+  margin-top: 2px;
+}
+
+.condition-prevision{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--texte-att);
+  font-size: 0.85rem;
+}
+.condition-prevision .icone{ font-size: 1.5rem; }
+
+.temp-prevision{
+  font-weight: 700;
+  color: var(--texte);
+  font-size: 1rem;
+  white-space: nowrap;
+}
+.temp-prevision .min{ color: var(--texte-att); font-weight: 400; }
+
+/* Etat vide (avant recherche) */
+.etat-attente{
+  text-align: center;
+  color: var(--texte-att);
+  font-size: 0.85rem;
+  padding: 30px 10px;
+  letter-spacing: 0.5px;
+}
+
+/* =========================================================
+   PIED DE PAGE
+   ========================================================= */
+footer{
+  text-align: center;
+  margin-top: 40px;
+  font-size: 0.72rem;
+  color: var(--texte-att);
+  letter-spacing: 1px;
+}
+footer span{ color: var(--cyan); }
+</style>
+</head>
+<body>
+
+<!-- Éléments d'ambiance -->
+<div class="grille-fond"></div>
+<div class="lueur lueur-cyan"></div>
+<div class="lueur lueur-magenta"></div>
+<div class="scanline"></div>
+
+<div class="conteneur-page">
+
+  <header class="entete">
+    <div class="logo">METEO<span>://</span>SYSTEM</div>
+    <div class="horodatage" id="horodatage">-- -- --</div>
+  </header>
+
+  <!-- Barre de recherche -->
+  <div class="zone-recherche">
+    <input type="text" id="champ-ville" placeholder="Entrer une ville (ex : Ouagadougou, Paris, Tokyo...)" autocomplete="off">
+    <button id="btn-recherche">SCAN ▶</button>
+  </div>
+
+  <!-- Zone d'alerte / erreur -->
+  <div id="zone-erreur"><span id="texte-erreur"></span></div>
+
+  <!-- Dashboard -->
+  <div class="dashboard">
+
+    <!-- Panneau météo actuelle -->
+    <section class="panneau-verre">
+      <div class="etiquette-section">Scan atmosphérique</div>
+
+      <div class="nom-ville" id="nom-ville">— — —</div>
+      <div class="date-locale" id="date-locale">En attente de requête...</div>
+
+      <div class="bloc-temperature">
+        <div class="temperature-geante" id="temperature">--°</div>
+        <div class="icone-meteo" id="icone-actuelle">🛰</div>
+      </div>
+
+      <div class="condition-texte" id="condition-actuelle">Aucune donnée</div>
+
+      <div class="grille-details">
+        <div class="detail-item">
+          <div class="label">Humidité</div>
+          <div class="valeur" id="humidite">--%</div>
+        </div>
+        <div class="detail-item">
+          <div class="label">Vent</div>
+          <div class="valeur" id="vent">-- km/h</div>
+        </div>
+      </div>
+
+      <div class="bloc-citation">
+        <div class="titre-citation">◆ Verdict du jour ◆</div>
+        <div id="texte-citation">Cherche une ville pour recevoir ta dose de fatalisme.</div>
+      </div>
+    </section>
+
+    <!-- Panneau prévisions -->
+    <section class="panneau-verre">
+      <div class="etiquette-section">Prévisions // 5 jours</div>
+      <div class="liste-previsions" id="liste-previsions">
+        <div class="etat-attente">Les prévisions apparaîtront ici après un scan.</div>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>Propulsé par <span>OpenWeatherMap</span> — Interface terminal expérimentale</footer>
+
+</div>
+
+<script>
+/* =========================================================
+   CONFIGURATION
+   ========================================================= */
+
+// --- Clé API OpenWeatherMap intégrée ---
+const API_KEY = "755e23b491780a55733ca152a3bd8240";
+
+const URL_METEO_ACTUELLE = "https://api.openweathermap.org/data/2.5/weather";
+const URL_PREVISIONS = "https://api.openweathermap.org/data/2.5/forecast";
+
+/* =========================================================
+   REFERENCES DOM
+   ========================================================= */
+const champVille = document.getElementById("champ-ville");
+const btnRecherche = document.getElementById("btn-recherche");
+const zoneErreur = document.getElementById("zone-erreur");
+const texteErreur = document.getElementById("texte-erreur");
+
+const nomVille = document.getElementById("nom-ville");
+const dateLocale = document.getElementById("date-locale");
+const temperatureEl = document.getElementById("temperature");
+const iconeActuelle = document.getElementById("icone-actuelle");
+const conditionActuelle = document.getElementById("condition-actuelle");
+const humiditeEl = document.getElementById("humidite");
+const ventEl = document.getElementById("vent");
+const texteCitation = document.getElementById("texte-citation");
+const listePrevisions = document.getElementById("liste-previsions");
+const horodatage = document.getElementById("horodatage");
+
+/* =========================================================
+   HORLOGE D'EN-TÊTE
+   ========================================================= */
+function mettreAJourHorloge(){
+  const maintenant = new Date();
+  horodatage.textContent = maintenant.toLocaleString("fr-FR", {
+    weekday: "short", day: "2-digit", month: "short",
+    hour: "2-digit", minute: "2-digit", second: "2-digit"
+  });
+}
+mettreAJourHorloge();
+setInterval(mettreAJourHorloge, 1000);
+
+/* =========================================================
+   ICONES METEO (emoji minimalistes selon le code OWM)
+   ========================================================= */
+function obtenirIcone(codeOWM){
+  const correspondances = {
+    "01": "☀️", "02": "🌤", "03": "☁️", "04": "☁️",
+    "09": "🌧", "10": "🌦", "11": "⛈", "13": "❄️", "50": "🌫"
+  };
+  const prefixe = codeOWM ? codeOWM.substring(0, 2) : "";
+  return correspondances[prefixe] || "🛰";
+}
+
+/* =========================================================
+   CITATIONS FATALISTES / SARCASTIQUES
+   ========================================================= */
+const CITATIONS = {
+  pluie: [
+    "Parfait pour rester chez soi à procrastiner devant du code qui ne marche pas.",
+    "Le ciel pleure probablement à cause de ton dernier commit.",
+    "Chaque goutte est une deadline que tu as ratée."
+  ],
+  orage: [
+    "Le ciel a plus de drama que ton dernier merge conflict.",
+    "Ambiance apocalyptique, comme ton backlog."
+  ],
+  neige: [
+    "Le monde blanchit, comme tes cheveux à force de debugger.",
+    "Flocons magnifiques, productivité proche de zéro. Cohérent."
+  ],
+  nuageux: [
+    "Le ciel hésite, un peu comme toi sur ce choix de carrière.",
+    "Gris et flou, exactement comme la roadmap du projet."
+  ],
+  degage: [
+    "Ciel dégagé, esprit encombré. L'équilibre parfait.",
+    "Beau temps dehors, chaos intérieur inchangé."
+  ],
+  chaud: [
+    "La fin du monde est proche, mais au moins tu auras un beau bronzage.",
+    "Il fait si chaud que même tes bugs transpirent."
+  ],
+  froid: [
+    "Le froid mordant, comme les reviews de code de ton collègue.",
+    "Assez froid pour geler tes ambitions du jour."
+  ],
+  brouillard: [
+    "Visibilité nulle, comme le futur de ce projet.",
+    "Tout est flou, un peu comme la documentation."
+  ],
+  defaut: [
+    "L'univers reste indifférent à ta météo comme à tes problèmes.",
+    "Quel que soit le temps, l'entropie continue son œuvre."
+  ]
+};
+
+function obtenirCitation(description, temperature){
+  const desc = description.toLowerCase();
+  let cle;
+  if (temperature >= 35) cle = "chaud";
+  else if (temperature <= 2) cle = "froid";
+  else if (desc.includes("pluie") || desc.includes("bruine")) cle = "pluie";
+  else if (desc.includes("orage")) cle = "orage";
+  else if (desc.includes("neige")) cle = "neige";
+  else if (desc.includes("brouillard") || desc.includes("brume")) cle = "brouillard";
+  else if (desc.includes("nuage") || desc.includes("couvert")) cle = "nuageux";
+  else if (desc.includes("dégagé") || desc.includes("clair")) cle = "degage";
+  else cle = "defaut";
+
+  const liste = CITATIONS[cle];
+  return liste[Math.floor(Math.random() * liste.length)];
+}
+
+/* =========================================================
+   GESTION DES ERREURS
+   ========================================================= */
+function afficherErreur(message){
+  texteErreur.textContent = "⚠ " + message;
+  zoneErreur.classList.add("visible");
+}
+function masquerErreur(){
+  zoneErreur.classList.remove("visible");
+  texteErreur.textContent = "";
+}
+
+/* =========================================================
+   RECHERCHE METEO
+   ========================================================= */
+async function rechercherMeteo(){
+  const ville = champVille.value.trim();
+  masquerErreur();
+
+  if (!ville){
+    afficherErreur("Merci de saisir un nom de ville.");
+    return;
+  }
+
+  if (!API_KEY){
+    afficherErreur("Clé API manquante. Renseigne ta clé OpenWeatherMap dans la variable API_KEY du script.");
+    return;
+  }
+
+  btnRecherche.textContent = "SCAN...";
+  btnRecherche.disabled = true;
+
+  try {
+    // --- Météo actuelle ---
+    const reponseActuelle = await fetch(
+      `${URL_METEO_ACTUELLE}?q=${encodeURIComponent(ville)}&appid=${API_KEY}&units=metric&lang=fr`
+    );
+
+    if (reponseActuelle.status === 401){
+      afficherErreur("Clé API invalide. Vérifie ta clé OpenWeatherMap.");
+      return;
+    }
+    if (reponseActuelle.status === 404){
+      afficherErreur(`Ville introuvable : « ${ville} ». Vérifie l'orthographe.`);
+      return;
+    }
+    if (!reponseActuelle.ok){
+      afficherErreur(`Erreur API (${reponseActuelle.status}). Réessaie plus tard.`);
+      return;
+    }
+
+    const donneesActuelles = await reponseActuelle.json();
+    mettreAJourMeteoActuelle(donneesActuelles);
+
+    // --- Prévisions 5 jours ---
+    const reponsePrevisions = await fetch(
+      `${URL_PREVISIONS}?q=${encodeURIComponent(ville)}&appid=${API_KEY}&units=metric&lang=fr`
+    );
+    if (reponsePrevisions.ok){
+      const donneesPrevisions = await reponsePrevisions.json();
+      mettreAJourPrevisions(donneesPrevisions);
+    }
+
+  } catch (erreur) {
+    afficherErreur("Impossible de contacter le serveur météo. Vérifie ta connexion.");
+    console.error(erreur);
+  } finally {
+    btnRecherche.textContent = "SCAN ▶";
+    btnRecherche.disabled = false;
+  }
+}
+
+/* =========================================================
+   MISE A JOUR : METEO ACTUELLE
+   ========================================================= */
+function mettreAJourMeteoActuelle(donnees){
+  const nom = donnees.name || "Inconnue";
+  const pays = donnees.sys?.country || "";
+  const temperature = Math.round(donnees.main.temp);
+  const humidite = donnees.main.humidity;
+  const vent = Math.round((donnees.wind?.speed || 0) * 3.6); // m/s -> km/h
+  const description = donnees.weather[0].description;
+  const descriptionCapitalisee = description.charAt(0).toUpperCase() + description.slice(1);
+  const codeIcone = donnees.weather[0].icon;
+
+  nomVille.textContent = `${nom}, ${pays}`;
+  dateLocale.textContent = new Date().toLocaleDateString("fr-FR", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric"
+  });
+  temperatureEl.textContent = `${temperature}°C`;
+  iconeActuelle.textContent = obtenirIcone(codeIcone);
+  conditionActuelle.textContent = descriptionCapitalisee;
+  humiditeEl.textContent = `${humidite}%`;
+  ventEl.textContent = `${vent} km/h`;
+
+  texteCitation.textContent = obtenirCitation(description, donnees.main.temp);
+}
+
+/* =========================================================
+   MISE A JOUR : PREVISIONS 5 JOURS
+   ========================================================= */
+function mettreAJourPrevisions(donnees){
+  const previsionsParJour = {};
+
+  donnees.list.forEach(entree => {
+    const [jour, heure] = entree.dt_txt.split(" ");
+    if (!previsionsParJour[jour] || heure === "12:00:00"){
+      previsionsParJour[jour] = entree;
+    }
+  });
+
+  const joursTries = Object.keys(previsionsParJour).sort().slice(0, 5);
+  const nomsJours = ["Dimanche","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi"];
+
+  listePrevisions.innerHTML = "";
+
+  joursTries.forEach(jourCle => {
+    const entree = previsionsParJour[jourCle];
+    const dateObj = new Date(jourCle);
+    const nomJour = nomsJours[dateObj.getDay()];
+    const jourMois = dateObj.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+
+    const tempMax = Math.round(entree.main.temp_max);
+    const tempMin = Math.round(entree.main.temp_min);
+    const description = entree.weather[0].description;
+    const descriptionCap = description.charAt(0).toUpperCase() + description.slice(1);
+    const icone = obtenirIcone(entree.weather[0].icon);
+
+    const carte = document.createElement("div");
+    carte.className = "carte-prevision";
+    carte.innerHTML = `
+      <div class="jour-prevision">${nomJour}<small>${jourMois}</small></div>
+      <div class="condition-prevision"><span class="icone">${icone}</span>${descriptionCap}</div>
+      <div class="temp-prevision">${tempMax}° <span class="min">/ ${tempMin}°</span></div>
+    `;
+    listePrevisions.appendChild(carte);
+  });
+}
+
+/* =========================================================
+   EVENEMENTS
+   ========================================================= */
+btnRecherche.addEventListener("click", rechercherMeteo);
+champVille.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") rechercherMeteo();
+});
+</script>
+
+</body>
+</html>
